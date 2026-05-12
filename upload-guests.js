@@ -2,11 +2,16 @@ const fs = require('fs');
 const path = require('path');
 const csv = require('csv-parser');
 const { createClient } = require('@supabase/supabase-js');
+const WebSocket = require('ws');
 
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY;
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY, {
+  realtime: {
+    transport: WebSocket,
+  },
+});
 
 const csvFilePath = path.resolve(__dirname, 'guest-directory.csv');
 let guests = [];
