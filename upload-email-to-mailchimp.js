@@ -36,10 +36,10 @@ fs.createReadStream(csvFilePath)
 
 /**
  * Upsert a subscriber in Mailchimp using the marketing API.
- * Only processes subscribers whose date_opted_in is within the past DAYS_LIMIT days.
+ * Only processes subscribers whose opt-in date is within the past DAYS_LIMIT days.
  */
 async function upsertSubscriber(subscriber) {
-  const { email, first_name, last_name, zip_code, date_opted_in } = subscriber;
+  const { email, first_name, last_name, zip_code, date_opted_in, opt_in_date } = subscriber;
   
   if (!email) {
     // console.warn('Skipping record with no email:', subscriber);
@@ -47,8 +47,9 @@ async function upsertSubscriber(subscriber) {
   }
   
   // Check if the subscriber's opt-in date is within the last DAYS_LIMIT days.
-  if (date_opted_in) {
-    const optInDate = new Date(date_opted_in);
+  const optedInAt = date_opted_in || opt_in_date;
+  if (optedInAt) {
+    const optInDate = new Date(optedInAt);
     if (isNaN(optInDate.getTime())) {
       console.warn(`Invalid date for subscriber ${email}. Skipping record.`);
       return;

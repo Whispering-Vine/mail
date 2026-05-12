@@ -4,7 +4,14 @@
   "description": "",
   "main": "index.js",
   "type": "commonjs",
-  "scripts": {},
+  "scripts": {
+    "download:email-opt-in": "node download-email-opt-in.js",
+    "sync:tock-guests": "node sync-tock-guests.js",
+    "sync:tock-reviews": "node sync-tock-reviews.js",
+    "sync:mailchimp-opt-in": "node download-email-opt-in.js && node upload-email-to-mailchimp.js",
+    "upload:guests:csv": "node upload-guests.js",
+    "upload:reviews:csv": "node upload-reviews.js"
+  },
   "keywords": [],
   "author": "",
   "license": "ISC",
