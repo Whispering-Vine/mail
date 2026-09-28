@@ -3,7 +3,6 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_BASE_URL = "https://dashboard.exploretock.com/api";
-const DEFAULT_BUILD_NUMBER = "2026-05-08RC12-00";
 const AUTH_REQUEST_EXTENSION_ID = 60059;
 const EMAIL_EXPORT_REQUEST_EXTENSION_ID = 60343;
 
@@ -107,8 +106,8 @@ class TockClient {
     this.password = env.TOCK_PASSWORD || "";
     this.businessId = env.TOCK_BUSINESS_ID || "33084";
     this.businessGroupId = env.TOCK_BUSINESS_GROUP_ID || "24698";
-    this.fingerprint = env.TOCK_FINGERPRINT || "email-opt-in-sync";
-    this.buildNumber = env.TOCK_BUILD_NUMBER || DEFAULT_BUILD_NUMBER;
+    this.fingerprint = env.TOCK_FINGERPRINT || "";
+    this.buildNumber = env.TOCK_BUILD_NUMBER || "";
   }
 
   async ensureAuth() {
@@ -119,16 +118,17 @@ class TockClient {
       );
     }
 
+    const headers = {
+      "content-type": "application/octet-stream",
+      accept: "application/octet-stream",
+      "x-tock-stream-format": "proto2",
+    };
+    if (this.fingerprint) headers["x-tock-fingerprint"] = this.fingerprint;
+    if (this.buildNumber) headers["x-tock-build-number"] = this.buildNumber;
+
     const response = await fetch(`${this.baseUrl}/dashboard/authenticate/initiate`, {
       method: "POST",
-      headers: {
-        "content-type": "application/octet-stream",
-        accept: "application/octet-stream",
-        "x-tock-stream-format": "proto2",
-        "x-tock-path": "/login",
-        "x-tock-build-number": this.buildNumber,
-        "x-tock-fingerprint": this.fingerprint,
-      },
+      headers,
       body: encodeAuthRequest(this.email, this.password),
     });
 

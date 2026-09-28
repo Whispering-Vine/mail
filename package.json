@@ -5,6 +5,7 @@
   "main": "index.js",
   "type": "commonjs",
   "scripts": {
+    "test": "node --test test/*.test.js",
     "download:email-opt-in": "node download-email-opt-in.js",
     "sync:tock-guests": "node sync-tock-guests.js",
     "sync:tock-reviews": "node sync-tock-reviews.js",

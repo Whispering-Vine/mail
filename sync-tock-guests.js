@@ -3,7 +3,6 @@ const fs = require("fs");
 const path = require("path");
 
 const DEFAULT_BASE_URL = "https://dashboard.exploretock.com/api";
-const DEFAULT_BUILD_NUMBER = "2026-05-08RC12-00";
 const DEFAULT_TABLE = "guests";
 const DEFAULT_SUPABASE_GUEST_COLUMNS = [
   "first_name",
@@ -131,8 +130,8 @@ class TockClient {
     this.password = env.TOCK_PASSWORD || "";
     this.businessId = env.TOCK_BUSINESS_ID || "33084";
     this.businessGroupId = env.TOCK_BUSINESS_GROUP_ID || "24698";
-    this.fingerprint = env.TOCK_FINGERPRINT || "guests-sync";
-    this.buildNumber = env.TOCK_BUILD_NUMBER || DEFAULT_BUILD_NUMBER;
+    this.fingerprint = env.TOCK_FINGERPRINT || "";
+    this.buildNumber = env.TOCK_BUILD_NUMBER || "";
   }
 
   async ensureAuth() {
@@ -143,16 +142,17 @@ class TockClient {
       );
     }
 
+    const headers = {
+      "content-type": "application/octet-stream",
+      accept: "application/octet-stream",
+      "x-tock-stream-format": "proto2",
+    };
+    if (this.fingerprint) headers["x-tock-fingerprint"] = this.fingerprint;
+    if (this.buildNumber) headers["x-tock-build-number"] = this.buildNumber;
+
     const response = await fetch(`${this.baseUrl}/dashboard/authenticate/initiate`, {
       method: "POST",
-      headers: {
-        "content-type": "application/octet-stream",
-        accept: "application/octet-stream",
-        "x-tock-stream-format": "proto2",
-        "x-tock-path": "/login",
-        "x-tock-build-number": this.buildNumber,
-        "x-tock-fingerprint": this.fingerprint,
-      },
+      headers,
       body: encodeAuthRequest(this.email, this.password),
     });
 
@@ -167,21 +167,22 @@ class TockClient {
   }
 
   protoHeaders(pathname) {
-    return {
+    const headers = {
       accept: "application/octet-stream",
       "content-type": "application/octet-stream",
       "x-tock-stream-format": "proto2",
       "x-tock-path": pathname,
       "x-tock-authorization": this.token,
-      "x-tock-fingerprint": this.fingerprint,
       "x-tock-scope": JSON.stringify({
         businessId: String(this.businessId),
         businessGroupId: String(this.businessGroupId),
       }),
-      "x-tock-build-number": this.buildNumber,
       origin: "https://dashboard.exploretock.com",
       referer: "https://dashboard.exploretock.com/app/guests/directory",
     };
+    if (this.fingerprint) headers["x-tock-fingerprint"] = this.fingerprint;
+    if (this.buildNumber) headers["x-tock-build-number"] = this.buildNumber;
+    return headers;
   }
 
   async fetchGuestCsv({ matchingString = "" } = {}) {

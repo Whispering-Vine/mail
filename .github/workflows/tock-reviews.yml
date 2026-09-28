@@ -1,0 +1,61 @@
+name: Daily Tock Reviews Sync
+
+on:
+  schedule:
+    - cron: "30 8 * * *"
+  workflow_dispatch:
+    inputs:
+      start_date:
+        description: Optional first service date (YYYY-MM-DD)
+        required: false
+        type: string
+      end_date:
+        description: Optional last service date (YYYY-MM-DD)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tock-reviews-sync
+  cancel-in-progress: false
+
+jobs:
+  sync-reviews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test Tock client
+        run: npm test
+
+      - name: Sync Tock reviews to Supabase
+        env:
+          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
+          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
+          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
+          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
+          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
+          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          START_DATE: ${{ inputs.start_date }}
+          END_DATE: ${{ inputs.end_date }}
+        run: |
+          args=()
+          if [ -n "$START_DATE" ]; then args+=(--start-date "$START_DATE"); fi
+          if [ -n "$END_DATE" ]; then args+=(--end-date "$END_DATE"); fi
+          npm run sync:tock-reviews -- "${args[@]}"
