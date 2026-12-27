@@ -43,32 +43,24 @@ jobs:
       - name: Test Tock import
         run: npm test
 
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Export guests and marketing opt-ins from Tock dashboard
+        run: node login-and-save.js
+        env:
+          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
+          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
+
       - name: Sync Tock guests to Supabase
         run: |
           args=()
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          npm run sync:tock-guests -- "${args[@]}"
+          npm run sync:tock-guests -- --input-csv guest-directory.csv "${args[@]}"
         env:
-          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
-          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
           DRY_RUN: ${{ inputs.dry_run }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
-          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
-          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
-          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
-
-      - name: Download Tock email opt-ins
-        if: ${{ !cancelled() }}
-        run: npm run download:email-opt-in
-        env:
-          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
-          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
-          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
-          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
-          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
-          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
 
       - name: Upload Tock email opt-ins to Mailchimp
         run: |

@@ -311,7 +311,8 @@ async function main() {
   const columns = parseColumnList(process.env.SUPABASE_GUEST_COLUMNS).length
     ? parseColumnList(process.env.SUPABASE_GUEST_COLUMNS)
     : DEFAULT_SUPABASE_GUEST_COLUMNS;
-  const csv = await new TockClient().fetchGuestCsv({ matchingString });
+  const input = arg("--input-csv", "");
+  const csv = input ? fs.readFileSync(path.resolve(__dirname,input),"utf8") : await new TockClient().fetchGuestCsv({ matchingString });
   const rows = parseCsv(csv).map(normalizeGuestRow);
   if (!rows.length || !Object.hasOwn(rows[0], "email") || !Object.hasOwn(rows[0], "phone")) {
     throw new Error("Tock guest export is empty or missing the expected contact columns.");
