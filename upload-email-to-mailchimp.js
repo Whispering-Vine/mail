@@ -59,12 +59,14 @@ async function processSubscribers(contacts, { client, listId, dryRun = false }) 
       // not overwritten. Mailchimp rejects permanently deleted contacts.
       await client.lists.addListMember(listId, {
         email_address: contact.email, status: "subscribed", merge_fields,
-        timestamp_opt: new Date(contact.date).toISOString(),
       }, { skip_merge_validation: true });
       totals.created++;
     } catch (error) {
       totals.failed++;
-      console.error(`Mailchimp member operation failed (HTTP ${errorStatus(error) || "unknown"}).`);
+      const body = error.response?.body;
+      const title = typeof body?.title === "string" ? body.title.replace(/[^a-zA-Z0-9 _-]/g, "").slice(0, 80) : "unknown";
+      const fields = Array.isArray(body?.errors) ? body.errors.map(e => String(e.field || "").replace(/[^a-zA-Z0-9_.-]/g, "").slice(0,60)).join(",") : "";
+      console.error(`Mailchimp member operation failed (HTTP ${errorStatus(error) || "unknown"}; ${title}; fields=${fields}).`);
     }
   }
   return totals;
