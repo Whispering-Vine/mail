@@ -134,7 +134,7 @@ class TockClient {
 
     const body = Buffer.from(await response.arrayBuffer());
     if (!response.ok) {
-      throw new Error(`Tock login failed (${response.status}): ${body.toString("utf8")}`);
+      throw new Error(`Tock login failed (${response.status})`);
     }
 
     const match = body.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
@@ -156,51 +156,28 @@ class TockClient {
       }),
       "x-tock-build-number": this.buildNumber,
       origin: "https://dashboard.exploretock.com",
-      referer: "https://dashboard.exploretock.com/control-panel/marketing/email-opt-in",
+      referer: "https://dashboard.exploretock.com/venue/marketing",
     };
   }
 
   async fetchEmailOptInCsv() {
     await this.ensureAuth();
 
-    const tokenResponse = await fetch(`${this.baseUrl}/communication/optin/export`, {
-      method: "POST",
-      headers: this.protoHeaders("/control-panel/marketing/email-opt-in"),
-      body: encodeMessageSet(EMAIL_EXPORT_REQUEST_EXTENSION_ID, Buffer.alloc(0)),
+    return require("./tock-export").fetchCsv({
+      baseUrl: this.baseUrl, headers: this.protoHeaders("/venue/marketing"),
+      endpoint: "/export/marketing-opt-in-csv", body: Buffer.alloc(0),
     });
-    const tokenBody = Buffer.from(await tokenResponse.arrayBuffer());
-    if (!tokenResponse.ok) {
-      throw new Error(`Tock email opt-in export token failed (${tokenResponse.status}): ${tokenBody.toString("utf8")}`);
-    }
-
-    const match = tokenBody.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
-    if (!match) throw new Error("Tock email opt-in export response did not include an export token.");
-
-    const csvResponse = await fetch(
-      `${this.baseUrl}/communication/optin/export?token=${encodeURIComponent(match[0])}`,
-      {
-        method: "GET",
-        headers: {
-          accept: "text/csv,*/*",
-          "x-tock-path": "/control-panel/marketing/email-opt-in",
-          "x-tock-fingerprint": this.fingerprint,
-          "x-tock-build-number": this.buildNumber,
-          referer: "https://dashboard.exploretock.com/control-panel/marketing/email-opt-in",
-        },
-      },
-    );
-    const csv = await csvResponse.text();
-    if (!csvResponse.ok) {
-      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status}): ${csv.slice(0, 500)}`);
-    }
-    return csv;
   }
 }
 
 async function main() {
   const outputPath = path.resolve(__dirname, arg("--csv-file", "email-opt-in.csv"));
   const csv = await new TockClient().fetchEmailOptInCsv();
-  fs.writeFileSync(outputPath, csv);
+  const header = csv.split(/\r?\n/, 1)[0].replace(/^\uFEFF/, "").replace(/"/g, "").split(",").map((value) => value.trim().toLowerCase());
+  if (!header.includes("email") || !header.some((value) => ["date_opted_in", "opt_in_date"].includes(value))) {
+    throw new Error("Tock opt-in export missing expected consent columns.");
+  }
+  fs.writeFileSync(outputPath, csv, { mode: 0o600 });
   const rowCount = Math.max(0, csv.trim().split(/\r?\n/).length - 1);
   console.log(`Saved ${rowCount} email opt-ins to ${outputPath}`);
 }

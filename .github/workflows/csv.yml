@@ -4,60 +4,74 @@ on:
   schedule:
     - cron: "0 0 * * *"  # Runs every day at midnight UTC
   workflow_dispatch:
+    inputs:
+      opt_in_since:
+        description: Optional oldest opted-in date for catch-up (ISO date)
+        required: false
+        type: string
+      dry_run:
+        description: Preview records without writing
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tock-customer-sync
+  cancel-in-progress: false
 
 jobs:
   daily-run:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
 
       - name: Setup Node.js
-        uses: actions/setup-node@v3
+        uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
+          cache: npm
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
+
+      - name: Test Tock import
+        run: npm test
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Export guests and marketing opt-ins from Tock dashboard
+        run: node login-and-save.js
+        env:
+          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
+          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
 
       - name: Sync Tock guests to Supabase
-        run: npm run sync:tock-guests
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          npm run sync:tock-guests -- --input-csv guest-directory.csv "${args[@]}"
         env:
-          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
-          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
+          DRY_RUN: ${{ inputs.dry_run }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
-          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
-          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
-          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
-
-      - name: Download Tock email opt-ins
-        run: npm run download:email-opt-in
-        env:
-          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
-          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
-          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
-          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
-          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
-          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
 
       - name: Upload Tock email opt-ins to Mailchimp
-        run: node upload-email-to-mailchimp.js
+        run: |
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node upload-email-to-mailchimp.js "${args[@]}"
         env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          TOCK_OPT_IN_SINCE: ${{ inputs.opt_in_since }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
           MAILCHIMP_SERVER_PREFIX: ${{ secrets.MAILCHIMP_SERVER_PREFIX }}
           MAILCHIMP_LIST_ID: ${{ secrets.MAILCHIMP_LIST_ID }}
-
-      - name: Sync Tock reviews to Supabase
-        run: npm run sync:tock-reviews
-        env:
-          TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
-          TOCK_PASSWORD: ${{ secrets.TOCK_PASSWORD }}
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          TOCK_BUSINESS_ID: ${{ secrets.TOCK_BUSINESS_ID }}
-          TOCK_BUSINESS_GROUP_ID: ${{ secrets.TOCK_BUSINESS_GROUP_ID }}
-          TOCK_FINGERPRINT: ${{ secrets.TOCK_FINGERPRINT }}
-          TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}

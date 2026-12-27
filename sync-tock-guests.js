@@ -158,7 +158,7 @@ class TockClient {
 
     const body = Buffer.from(await response.arrayBuffer());
     if (!response.ok) {
-      throw new Error(`Tock login failed (${response.status}): ${body.toString("utf8")}`);
+      throw new Error(`Tock login failed (${response.status})`);
     }
 
     const match = body.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
@@ -188,37 +188,11 @@ class TockClient {
   async fetchGuestCsv({ matchingString = "" } = {}) {
     await this.ensureAuth();
 
-    const tokenResponse = await fetch(`${this.baseUrl}/guest/profile/search/export`, {
-      method: "POST",
-      headers: this.protoHeaders("/app/guests/directory"),
+    return require("./tock-export").fetchCsv({
+      baseUrl: this.baseUrl, headers: this.protoHeaders("/app/guests/directory"),
+      endpoint: "/export/guest-details-tags-csv",
       body: encodeGuestExportRequest(matchingString),
     });
-    const tokenBody = Buffer.from(await tokenResponse.arrayBuffer());
-    if (!tokenResponse.ok) {
-      throw new Error(`Tock guest export token failed (${tokenResponse.status}): ${tokenBody.toString("utf8")}`);
-    }
-
-    const match = tokenBody.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
-    if (!match) throw new Error("Tock guest export response did not include an export token.");
-
-    const csvResponse = await fetch(
-      `${this.baseUrl}/guest/profile/search/export?token=${encodeURIComponent(match[0])}`,
-      {
-        method: "GET",
-        headers: {
-          accept: "text/csv,*/*",
-          "x-tock-path": "/app/guests/directory",
-          "x-tock-fingerprint": this.fingerprint,
-          "x-tock-build-number": this.buildNumber,
-          referer: "https://dashboard.exploretock.com/app/guests/directory",
-        },
-      },
-    );
-    const csv = await csvResponse.text();
-    if (!csvResponse.ok) {
-      throw new Error(`Tock guest CSV download failed (${csvResponse.status}): ${csv.slice(0, 500)}`);
-    }
-    return csv;
   }
 }
 
@@ -313,7 +287,8 @@ function deduplicateGuests(rows) {
     const phone = normalize(row.phone, "phone");
     row.email = email;
     row.phone = phone;
-    const key = `${email || phone}|${phone}`;
+    if (!email && !phone) continue;
+    const key = `${email}|${phone}`;
     if (!map.has(key)) map.set(key, row);
   }
   return Array.from(map.values());
@@ -336,8 +311,13 @@ async function main() {
   const columns = parseColumnList(process.env.SUPABASE_GUEST_COLUMNS).length
     ? parseColumnList(process.env.SUPABASE_GUEST_COLUMNS)
     : DEFAULT_SUPABASE_GUEST_COLUMNS;
-  const csv = await new TockClient().fetchGuestCsv({ matchingString });
-  const guests = deduplicateGuests(parseCsv(csv).map(normalizeGuestRow));
+  const input = arg("--input-csv", "");
+  const csv = input ? fs.readFileSync(path.resolve(__dirname,input),"utf8") : await new TockClient().fetchGuestCsv({ matchingString });
+  const rows = parseCsv(csv).map(normalizeGuestRow);
+  if (!rows.length || !Object.hasOwn(rows[0], "email") || !Object.hasOwn(rows[0], "phone")) {
+    throw new Error("Tock guest export is empty or missing the expected contact columns.");
+  }
+  const guests = deduplicateGuests(rows);
   const supabaseGuests = guests.map((guest) => pickColumns(guest, columns));
 
   console.log(`Fetched ${guests.length} unique guests from Tock.`);
@@ -349,7 +329,7 @@ async function main() {
   }
 
   if (flag("--dry-run")) {
-    console.log(JSON.stringify({ guests: guests.slice(0, 3) }, null, 2));
+    console.log(`Dry run: ${guests.length} eligible guest records; no write.`);
     return;
   }
 
@@ -368,12 +348,18 @@ async function main() {
     realtime: { transport: WebSocket },
   });
 
-  const { error } = await supabase.from(table).upsert(supabaseGuests, {
-    onConflict: "email,phone",
-  });
-
-  if (error) throw error;
-  console.log(`Upserted ${guests.length} guests into Supabase table "${table}".`);
+  // Existing guest records may contain staff edits or app-provided customer data.
+  // Insert missing exact contact pairs, without replacing existing records.
+  let inserted = 0;
+  for (let i = 0; i < supabaseGuests.length; i += 250) {
+    const { data, error } = await supabase.from(table).upsert(supabaseGuests.slice(i, i + 250), {
+      onConflict: "email,phone",
+      ignoreDuplicates: true,
+    }).select("uuid");
+    if (error) throw new Error(`Guest import failed (Supabase ${error.code || "unknown"}) at batch ${Math.floor(i / 250) + 1}`);
+    inserted += data.length;
+  }
+  console.log(`Inserted ${inserted} missing guest records into Supabase; ${guests.length - inserted} existing exact contact pairs preserved.`);
 }
 
 main().catch((error) => {
