@@ -10,17 +10,25 @@ async function main() {
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     await page.goto("https://dashboard.exploretock.com/login?continueTo=%2Fapp%2Fguests%2Fdirectory");
-    await page.getByRole("textbox", {name:"Email address"}).fill(TOCK_EMAIL);
-    await page.getByRole("button", {name:"Continue",exact:true}).click();
-    await page.getByLabel("Password",{exact:true}).fill(TOCK_PASSWORD);
-    await page.getByRole("button",{name:"Log in",exact:true}).click();
-    await page.waitForURL("**/app/guests/directory",{timeout:30000});
+    console.log("Login page loaded");
+    await page.getByTestId("login-email-input").fill(TOCK_EMAIL);
+    console.log("Email entered");
+    await page.getByTestId("login-submit-button").click();
+    console.log("Email submitted");
+    await page.getByTestId("login-password-input").fill(TOCK_PASSWORD);
+    console.log("Password entered");
+    await page.getByTestId("login-submit-button").click();
+    console.log("Login submitted");
+    await page.waitForURL(url=>url.hostname==="dashboard.exploretock.com"&&!url.pathname.includes("/login"),{timeout:30000});
+    console.log("Login completed");
+    await page.goto("https://dashboard.exploretock.com/app/guests/directory");
     await page.getByText("Whispering Vine - West 4th Street",{exact:true}).first().waitFor({timeout:20000});
     for (const [route,button,filename] of [
       ["/app/guests/directory","Download","guest-directory.csv"],
       ["/venue/marketing","Download CSV","email-opt-in.csv"],
     ]) {
       await page.goto("https://dashboard.exploretock.com"+route);
+      console.log("Opened export page",route);
       const [download] = await Promise.all([
         page.waitForEvent("download",{timeout:180000}),
         page.getByRole("button",{name:button,exact:true}).click(),
