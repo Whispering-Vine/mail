@@ -1,4 +1,4 @@
-// Mailchimp Popup Script
+// Legacy popup entry point. The Vine site owns signup and confirmation.
 
 // Create and append CSS styles
 const style = document.createElement('style');
@@ -215,16 +215,11 @@ const modalHTML = `
       <span class="mailchimp-close">&times;</span>
       <div class="mailchimp-left-column">
         <h2 style="color: #ffffff; font-family: 'Montserrat', sans-serif;">Access insider-only deals & event updates</h2>
-        <form id="mailchimpForm" action="https://whisperingvinewine.us22.list-manage.com/subscribe/post?u=841ac5f1d95f2aff901de9613&amp;id=bea241e703" method="POST" class="mailchimp-form">
-          <input type="hidden" name="u" value="841ac5f1d95f2aff901de9613">
-          <input type="hidden" name="id" value="bea241e703">
-          <div class="mailchimp-icon">
-            <img src="https://mail.wvwine.co/img/email.svg" alt="Email icon">
-          </div>
-          <input type="email" name="MERGE0" placeholder="Sign up for exclusive deals!" aria-label="Newsletter Email" required class="mailchimp-input" autocomplete="email">
-          <button type="submit" class="mailchimp-button">→</button>
-        </form>
-        <div class="subscription-message">Thanks for Subscribing!</div>
+        <a class="mailchimp-form" href="https://www.whisperingvinewine.com/newsletter" style="text-decoration:none;outline-offset:-3px">
+            <span class="mailchimp-icon"><img src="https://mail.wvwine.co/img/email.svg" alt=""></span>
+            <span class="mailchimp-input">Join our email list</span>
+            <span class="mailchimp-button" aria-hidden="true">→</span>
+          </a>
         <a href="#" class="mailchimp-never-show">Never show this again</a>
       </div>
       <div class="mailchimp-right-column">
@@ -240,9 +235,6 @@ document.body.insertAdjacentHTML('beforeend', modalHTML);
 // Get modal elements
 const modal = document.getElementById("mailchimpModal");
 const closeBtn = document.getElementsByClassName("mailchimp-close")[0];
-const form = document.getElementById("mailchimpForm");
-const input = form.querySelector('input[type="email"]');
-const message = document.querySelector('.subscription-message');
 const neverShowLink = document.querySelector('.mailchimp-never-show');
 
 // Function to set cookie
@@ -280,11 +272,11 @@ function hideModal() {
 
 // Close modal when clicking on close button or outside the modal
 closeBtn.onclick = hideModal;
-window.onclick = function(event) {
+window.addEventListener("click", function(event) {
   if (event.target == modal) {
     hideModal();
   }
-}
+});
 
 neverShowLink.addEventListener('click', function(e) {
   e.preventDefault();
@@ -292,64 +284,9 @@ neverShowLink.addEventListener('click', function(e) {
   hideModal();
 });
 
-// Handle form submission (intercept + build FormData manually)
-form.addEventListener('submit', function(e) {
-  e.preventDefault();
-
-  const email = (form.querySelector('input[name="MERGE0"], input[name="EMAIL"]')?.value || '').trim();
-  if (!email) return;
-
-  const fd = new FormData();
-
-  // Required Mailchimp fields
-  fd.append('u',  '841ac5f1d95f2aff901de9613');
-  fd.append('id', 'bea241e703');
-
-  // Send both keys; endpoint accepts either
-  fd.append('MERGE0', email);
-  fd.append('EMAIL',  email);
-
-  // Force all interest groups (category 256)
-  ['1','2','4','8','16'].forEach(v => fd.append(`group[256][${v}]`, '1'));
-
-  // If you add a honeypot later, include it
-  const hp = form.querySelector('input[name^="b_"]');
-  if (hp) fd.append(hp.name, hp.value || '');
-
-  fetch('https://whisperingvinewine.us22.list-manage.com/subscribe/post', {
-    method: 'POST',
-    mode: 'no-cors',
-    body: fd
-  })
-  .then(() => {
-    form.style.display = 'none';
-    message.style.display = 'block';
-
-    setTimeout(() => {
-      message.style.display = 'none';
-      setTimeout(() => {
-        form.style.display = 'flex';
-        form.reset();
-      }, 300);
-      hideModal();
-    }, 2000);
-
-    setCookie("mailchimp_subscribed", "true", 365);
-  })
-  .catch(error => {
-    console.error('Error:', error);
-    alert('There was an error. Please try again later.');
-  });
-});
-
-window.addEventListener('resize', () => {
-  input.placeholder = window.innerWidth <= 377 ? 'Sign up' : 'Sign up for exclusive deals!';
-});
-
 // Check on page load if it's time to show the modal again
-window.onload = function() {
+window.addEventListener("load", function() {
 
-  input.placeholder = window.innerWidth <= 377 ? 'Sign up' : 'Sign up for exclusive deals!';
 
   if (getCookie("mailchimp_never_show")) {
     return;
@@ -378,15 +315,4 @@ window.onload = function() {
       setCookie("mailchimp_last_shown", new Date().toUTCString(), 5);
     }
   }, 150);
-}
-
-// Add focus and blur events to input
-input.addEventListener('focus', function() {
-  this.placeholder = 'Enter your email';
-  form.classList.add('focused');
-});
-
-input.addEventListener('blur', function() {
-  this.placeholder = window.innerWidth <= 377 ? 'Sign up' : 'Sign up for exclusive deals!';
-  form.classList.remove('focused');
 });

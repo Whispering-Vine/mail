@@ -108,105 +108,23 @@
     // HTML template for the newsletter signup form
     var template = `
         <div class="wv-newsletter-container">
-            <form id="wv-newsletter-form" action="https://whisperingvinewine.us22.list-manage.com/subscribe/post?u=841ac5f1d95f2aff901de9613&amp;id=bea241e703" method="POST" class="wv-newsletter-form">
-                <input type="hidden" name="id" value="bea241e703">
-                <input type="hidden" name="u" value="841ac5f1d95f2aff901de9613">
-                <div class="wv-newsletter-icon">
-                    <img src="https://mail.wvwine.co/img/email.svg" alt="Email icon">
-                </div>
-                <input type="email" name="MERGE0" placeholder="Sign up for exclusive deals!" aria-label="Newsletter Email" required class="wv-newsletter-input" autocomplete="email">
-                <button type="submit" class="wv-newsletter-button" aria-label="Sign up for newsletter">→</button>
-            </form>
-            <div class="wv-subscription-message">Thanks for Subscribing!</div>
+            <a class="wv-newsletter-form" href="https://www.whisperingvinewine.com/newsletter" style="text-decoration:none;outline-offset:-3px">
+            <span class="wv-newsletter-icon"><img src="https://mail.wvwine.co/img/email.svg" alt=""></span>
+            <span class="wv-newsletter-input">Join our email list</span>
+            <span class="wv-newsletter-button" aria-hidden="true">→</span>
+          </a>
         </div>
     `;
 
-    // Function to set cookie
-    function setCookie(name, value, days) {
-      let expires = "";
-      if (days) {
-        const date = new Date();
-        date.setTime(date.getTime() + (days * 24 * 60 * 60 * 1000));
-        expires = "; expires=" + date.toUTCString();
-      }
-      document.cookie = name + "=" + (value || "") + expires + "; path=/";
+    function mount() {
+        document.querySelectorAll('.email-signup').forEach(function (div) {
+            div.innerHTML = template;
+        });
     }
 
-    document.addEventListener('DOMContentLoaded', function() {
-        // Find all divs with class "email-signup" and replace them with the newsletter form
-        var signupDivs = document.querySelectorAll('.email-signup');
-        signupDivs.forEach(function(div) {
-            div.innerHTML = template;
-
-            var newsletterInput = div.querySelector('.wv-newsletter-input');
-            var newsletterContainer = div.querySelector('.wv-newsletter-container');
-
-            function updatePlaceholder() {
-                newsletterInput.placeholder = newsletterContainer.offsetWidth <= 350 ? 'Sign up' : 'Sign up for exclusive deals!';
-            }
-            updatePlaceholder();
-            var resizeObserver = new ResizeObserver(updatePlaceholder);
-            resizeObserver.observe(newsletterContainer);
-
-            newsletterInput.addEventListener('focus', function() {
-                this.placeholder = 'Enter your email';
-                newsletterContainer.classList.add('focused');
-            });
-            newsletterInput.addEventListener('blur', function() {
-                updatePlaceholder();
-                newsletterContainer.classList.remove('focused');
-            });
-
-            var form = div.querySelector('#wv-newsletter-form');
-            var message = div.querySelector('.wv-subscription-message');
-
-            form.addEventListener('submit', function(e) {
-                e.preventDefault();
-
-                // Build FormData explicitly so we control exactly what gets sent
-                var fd = new FormData();
-
-                // Mailchimp required fields
-                var u  = form.querySelector('input[name="u"]').value;
-                var id = form.querySelector('input[name="id"]').value;
-                var email = (form.querySelector('input[name="MERGE0"]')?.value || '').trim();
-
-                fd.append('u', u);
-                fd.append('id', id);
-
-                // Send both EMAIL and MERGE0 (Mailchimp accepts either)
-                fd.append('MERGE0', email);
-                fd.append('EMAIL',  email);
-
-                // Force all interest groups (category 256)
-                ['1','2','4','8','16'].forEach(function(v){
-                    fd.append('group[256][' + v + ']', '1');
-                });
-
-                // Post directly to list-manage (opaque response due to no-cors is expected)
-                fetch('https://whisperingvinewine.us22.list-manage.com/subscribe/post', {
-                    method: 'POST',
-                    body: fd,
-                    mode: 'no-cors'
-                })
-                .then(function() {
-                    form.style.display = 'none';
-                    message.classList.add('show');
-                    setCookie("mailchimp_subscribed", "true", 365);
-
-                    setTimeout(function() {
-                        message.classList.remove('show');
-                        setTimeout(function() {
-                            form.style.display = 'flex';
-                            form.reset();
-                        }, 300);
-                    }, 3000);
-                })
-                .catch(function(error) {
-                    console.error('Error:', error);
-                    alert('There was an error. Please try again later.');
-                });
-            });
-        });
-    });
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', mount, { once: true });
+    } else {
+        mount();
+    }
 })();
