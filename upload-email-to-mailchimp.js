@@ -83,8 +83,27 @@ async function main() {
   for await (const row of stream) rows.push(row);
   const since = process.env.TOCK_OPT_IN_SINCE || new Date(Date.now() - 7 * DAY).toISOString();
   const contacts = candidates(rows, { since });
+  // A guest-directory row is not marketing consent; additionally preserve Vine's
+  // own latest explicit subscription status even when a contact is absent in Mailchimp.
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) throw Error("Consent database configuration is missing.");
+  const { createClient } = require("@supabase/supabase-js");
+  const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { auth: { persistSession: false } });
+  const suppressed = new Set();
+  for (let i=0;i<contacts.length;i+=50) {
+    const { data, error } = await db.from("newsletter_consent").select("email,status,recorded_at")
+      .in("email", contacts.slice(i,i+50).map(x=>x.email)).order("recorded_at", { ascending:false });
+    if (error) throw Error("Could not verify local consent history.");
+    const latest = new Map();
+    for (const row of data) {
+      const key = row.email.toLowerCase();
+      if (!latest.has(key)) latest.set(key,row.status);
+    }
+    for (const [email,status] of latest) if (status !== "subscribed") suppressed.add(email);
+  }
+  const eligible = contacts.filter(x=>!suppressed.has(x.email));
+  console.log(`Excluded ${suppressed.size} contacts based on recorded consent.`);
   console.log(`Parsed ${rows.length} opt-in rows; ${contacts.length} unique eligible emails.`);
-  const totals = await processSubscribers(contacts, { client, listId, dryRun: process.argv.includes("--dry-run") });
+  const totals = await processSubscribers(eligible, { client, listId, dryRun: process.argv.includes("--dry-run") });
   console.log(JSON.stringify(totals));
   if (totals.failed) process.exitCode = 1;
 }
