@@ -156,45 +156,17 @@ class TockClient {
       }),
       "x-tock-build-number": this.buildNumber,
       origin: "https://dashboard.exploretock.com",
-      referer: "https://dashboard.exploretock.com/control-panel/marketing/email-opt-in",
+      referer: "https://dashboard.exploretock.com/venue/marketing",
     };
   }
 
   async fetchEmailOptInCsv() {
     await this.ensureAuth();
 
-    const tokenResponse = await fetch(`${this.baseUrl}/communication/optin/export`, {
-      method: "POST",
-      headers: this.protoHeaders("/control-panel/marketing/email-opt-in"),
-      body: encodeMessageSet(EMAIL_EXPORT_REQUEST_EXTENSION_ID, Buffer.alloc(0)),
+    return require("./tock-export").fetchCsv({
+      baseUrl: this.baseUrl, headers: this.protoHeaders("/venue/marketing"),
+      endpoint: "/export/marketing-opt-in-csv",
     });
-    const tokenBody = Buffer.from(await tokenResponse.arrayBuffer());
-    if (!tokenResponse.ok) {
-      throw new Error(`Tock email opt-in export token failed (${tokenResponse.status})`);
-    }
-
-    const match = tokenBody.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
-    if (!match) throw new Error("Tock email opt-in export response did not include an export token.");
-
-    const csvResponse = await fetch(
-      `${this.baseUrl}/communication/optin/export?token=${encodeURIComponent(match[0])}`,
-      {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          accept: "text/csv,*/*",
-          "x-tock-path": "/control-panel/marketing/email-opt-in",
-          "x-tock-fingerprint": this.fingerprint,
-          "x-tock-build-number": this.buildNumber,
-          referer: "https://dashboard.exploretock.com/control-panel/marketing/email-opt-in",
-        },
-      },
-    );
-    const csv = await csvResponse.text();
-    if (!csvResponse.ok) {
-      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status}); allow=${csvResponse.headers.get("allow") || "none"}; response-type=${csvResponse.headers.get("content-type") || "none"}; redirect=${csvResponse.headers.has("location")}`);
-    }
-    return csv;
   }
 }
 

@@ -188,38 +188,11 @@ class TockClient {
   async fetchGuestCsv({ matchingString = "" } = {}) {
     await this.ensureAuth();
 
-    const tokenResponse = await fetch(`${this.baseUrl}/guest/profile/search/export`, {
-      method: "POST",
-      headers: this.protoHeaders("/app/guests/directory"),
+    return require("./tock-export").fetchCsv({
+      baseUrl: this.baseUrl, headers: this.protoHeaders("/app/guests/directory"),
+      endpoint: "/export/guest-details-tags-csv",
       body: encodeGuestExportRequest(matchingString),
     });
-    const tokenBody = Buffer.from(await tokenResponse.arrayBuffer());
-    if (!tokenResponse.ok) {
-      throw new Error(`Tock guest export token failed (${tokenResponse.status})`);
-    }
-
-    const match = tokenBody.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
-    if (!match) throw new Error("Tock guest export response did not include an export token.");
-
-    const csvResponse = await fetch(
-      `${this.baseUrl}/guest/profile/search/export?token=${encodeURIComponent(match[0])}`,
-      {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          accept: "text/csv,*/*",
-          "x-tock-path": "/app/guests/directory",
-          "x-tock-fingerprint": this.fingerprint,
-          "x-tock-build-number": this.buildNumber,
-          referer: "https://dashboard.exploretock.com/app/guests/directory",
-        },
-      },
-    );
-    const csv = await csvResponse.text();
-    if (!csvResponse.ok) {
-      throw new Error(`Tock guest CSV download failed (${csvResponse.status}); allow=${csvResponse.headers.get("allow") || "none"}; response-type=${csvResponse.headers.get("content-type") || "none"}; redirect=${csvResponse.headers.has("location")}`);
-    }
-    return csv;
   }
 }
 
