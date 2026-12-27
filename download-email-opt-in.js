@@ -165,7 +165,7 @@ class TockClient {
 
     return require("./tock-export").fetchCsv({
       baseUrl: this.baseUrl, headers: this.protoHeaders("/venue/marketing"),
-      endpoint: "/export/marketing-opt-in-csv",
+      endpoint: "/export/marketing-opt-in-csv", body: Buffer.alloc(0),
     });
   }
 }

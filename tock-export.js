@@ -41,7 +41,7 @@ function findExtension(bytes, extension, depth = 0) {
 }
 function readWorkflow(bytes) {
   const data = findExtension(bytes, 60628);
-  if (!data) throw Error("Tock export response did not include WorkflowInfo");
+  if (!data) { const describe = (buf, depth=0) => { try { return [...fields(buf)].map(([k,vals])=>[k,vals.map(v=>Buffer.isBuffer(v)?(depth<4?{length:v.length,fields:describe(v,depth+1)}:{length:v.length}):"number")]); } catch { return "opaque"; } }; throw Error("Tock export response did not include WorkflowInfo; structural fields="+JSON.stringify(describe(bytes)).slice(0,2500)); }
   const workflowId = data.get(1)?.[0]?.toString(), runId = data.get(2)?.[0]?.toString();
   const status = data.get(3)?.[0] ?? 0;
   if (!workflowId || !runId || !Number.isInteger(status) || status < 0 || status > 4) throw Error("Invalid Tock workflow metadata");
