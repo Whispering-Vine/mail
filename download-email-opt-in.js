@@ -180,6 +180,7 @@ class TockClient {
       `${this.baseUrl}/communication/optin/export?token=${encodeURIComponent(match[0])}`,
       {
         method: "GET",
+        redirect: "manual",
         headers: {
           accept: "text/csv,*/*",
           "x-tock-path": "/control-panel/marketing/email-opt-in",
@@ -191,7 +192,7 @@ class TockClient {
     );
     const csv = await csvResponse.text();
     if (!csvResponse.ok) {
-      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status})`);
+      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status}); allow=${csvResponse.headers.get("allow") || "none"}; response-type=${csvResponse.headers.get("content-type") || "none"}; redirect=${csvResponse.headers.has("location")}`);
     }
     return csv;
   }

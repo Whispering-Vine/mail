@@ -60,6 +60,7 @@ jobs:
           TOCK_BUILD_NUMBER: ${{ secrets.TOCK_BUILD_NUMBER }}
 
       - name: Download Tock email opt-ins
+        if: ${{ !cancelled() }}
         run: npm run download:email-opt-in
         env:
           TOCK_EMAIL: ${{ secrets.TOCK_EMAIL }}
