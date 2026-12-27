@@ -1,103 +1,94 @@
-const fs = require('fs');
-const path = require('path');
-const csv = require('csv-parser');
-const crypto = require('crypto');
-const mailchimp = require('@mailchimp/mailchimp_marketing');
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const csv = require("csv-parser");
 
-// CONFIGURATION CONSTANTS
-const DAYS_LIMIT = 1; // Only add people who opted in within the last 2 days
-const MS_LIMIT = DAYS_LIMIT * 24 * 60 * 60 * 1000; // convert days to milliseconds
+const DAY = 24 * 60 * 60 * 1000;
 
-mailchimp.setConfig({
-    apiKey: process.env.MAILCHIMP_API_KEY,
-    server: process.env.MAILCHIMP_SERVER_PREFIX,
-  });
-  
-const listId = process.env.MAILCHIMP_LIST_ID;
-const csvFilePath = path.resolve(__dirname, 'email-opt-in.csv');
-const subscribers = [];
-
-// Parse the CSV file.
-fs.createReadStream(csvFilePath)
-  .pipe(csv())
-  .on('data', (row) => {
-    subscribers.push(row);
-  })
-  .on('end', async () => {
-    console.log(`Parsed ${subscribers.length} subscriber records from CSV.`);
-    
-    // Run all upsert operations concurrently.
-    const promises = subscribers.map(subscriber => upsertSubscriber(subscriber));
-    await Promise.all(promises);
-
-    console.log('All subscribers processed.');
-    process.exit(0);
-  });
-
-/**
- * Upsert a subscriber in Mailchimp using the marketing API.
- * Only processes subscribers whose opt-in date is within the past DAYS_LIMIT days.
- */
-async function upsertSubscriber(subscriber) {
-  const { email, first_name, last_name, zip_code, date_opted_in, opt_in_date } = subscriber;
-  
-  if (!email) {
-    // console.warn('Skipping record with no email:', subscriber);
-    return;
-  }
-  
-  // Check if the subscriber's opt-in date is within the last DAYS_LIMIT days.
-  const optedInAt = date_opted_in || opt_in_date;
-  if (optedInAt) {
-    const optInDate = new Date(optedInAt);
-    if (isNaN(optInDate.getTime())) {
-      console.warn(`Invalid date for subscriber ${email}. Skipping record.`);
-      return;
+function candidates(rows, { now = Date.now(), since = new Date(now - 7 * DAY).toISOString() } = {}) {
+  const cutoff = Date.parse(since);
+  if (!Number.isFinite(cutoff) || cutoff > now) throw new Error("Invalid opt-in cutoff.");
+  const byEmail = new Map();
+  for (const row of rows) {
+    const email = String(row.email || "").trim().toLowerCase();
+    const date = Date.parse(row.date_opted_in || row.opt_in_date || "");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !Number.isFinite(date) || date < cutoff || date > now) continue;
+    if (!byEmail.has(email) || date > byEmail.get(email).date) {
+      byEmail.set(email, { email, date, firstName: String(row.first_name || "").trim(),
+        lastName: String(row.last_name || "").trim() });
     }
-    const timeDifference = Date.now() - optInDate.getTime();
-    if (timeDifference > MS_LIMIT) {
-      // console.log(`Skipping ${email} - opted in more than ${DAYS_LIMIT} days ago.`);
-      return;
-    }
-  } else {
-    console.warn(`No opt-in date provided for ${email}. Skipping record.`);
-    return;
   }
-
-  // Mailchimp requires a lowercase MD5 hash of the subscriber's email.
-  const subscriberHash = crypto
-    .createHash('md5')
-    .update(email.toLowerCase())
-    .digest('hex');
-
-  // Build the subscriber data.
-  const subscriberData = {
-    email_address: email,
-    status_if_new: "subscribed",
-    merge_fields: {
-      FNAME: first_name || "",
-      LNAME: last_name || "",
-      MERGE13: "Tock",
-      ADDRESS: {
-        addr1: "",
-        addr2: "",
-        city: "",
-        state: "",
-        zip: zip_code || "",
-        country: ""
-      }
-    }
-  };
-
-  try {
-    const response = await mailchimp.lists.setListMember(
-      listId,
-      subscriberHash,
-      subscriberData,
-      { skip_merge_validation: true }
-    );
-    console.log(`Successfully upserted subscriber: ${email}`);
-  } catch (error) {
-    console.error(`Error upserting subscriber ${email}:`, error.response?.body || error);
-  }
+  return [...byEmail.values()];
 }
+
+function errorStatus(error) {
+  return Number(error.status || error.response?.status || error.response?.statusCode);
+}
+
+async function processSubscribers(contacts, { client, listId, dryRun = false }) {
+  const totals = { created: 0, existing: 0, failed: 0, wouldCreate: 0 };
+  // Check the complete archived member list once so catch-up cannot restore an
+  // archived contact. Abort on unknown response rather than guessing.
+  const archived = new Set();
+  for (let offset = 0;; offset += 1000) {
+    const page = await client.lists.getListMembersInfo(listId, { status: "archived", count: 1000, offset });
+    if (!Array.isArray(page.members) || !Number.isInteger(page.total_items)) {
+      throw new Error("Could not verify archived Mailchimp members.");
+    }
+    for (const m of page.members) if (m.email_address) archived.add(m.email_address.toLowerCase());
+    if (offset + page.members.length >= page.total_items) break;
+    if (!page.members.length) throw new Error("Incomplete archived-member lookup.");
+  }
+  for (const contact of contacts) {
+    if (archived.has(contact.email)) { totals.existing++; continue; }
+    try {
+      const hash = crypto.createHash("md5").update(contact.email).digest("hex");
+      try {
+        await client.lists.getListMember(listId, hash);
+        totals.existing++; // Never overwrite existing status, source, topics or personal info.
+        continue;
+      } catch (error) {
+        if (errorStatus(error) !== 404) throw error;
+      }
+      if (dryRun) { totals.wouldCreate++; continue; }
+      const merge_fields = { MERGE13: "Tock" };
+      if (contact.firstName) merge_fields.FNAME = contact.firstName;
+      if (contact.lastName) merge_fields.LNAME = contact.lastName;
+      // Create only, rather than PUT: a concurrent opt-out or existing member is
+      // not overwritten. Mailchimp rejects permanently deleted contacts.
+      await client.lists.addListMember(listId, {
+        email_address: contact.email, status: "subscribed", merge_fields,
+        timestamp_opt: new Date(contact.date).toISOString(),
+      }, { skip_merge_validation: true });
+      totals.created++;
+    } catch (error) {
+      totals.failed++;
+      console.error(`Mailchimp member operation failed (HTTP ${errorStatus(error) || "unknown"}).`);
+    }
+  }
+  return totals;
+}
+
+async function main() {
+  const client = require("@mailchimp/mailchimp_marketing");
+  const { MAILCHIMP_API_KEY: apiKey, MAILCHIMP_SERVER_PREFIX: server, MAILCHIMP_LIST_ID: listId } = process.env;
+  if (!apiKey || !server || !listId) throw new Error("Mailchimp configuration is missing.");
+  client.setConfig({ apiKey, server });
+  const rows = [];
+  const stream = fs.createReadStream(path.resolve(__dirname, "email-opt-in.csv"))
+    .pipe(csv({ mapHeaders: ({ header }) => header.replace(/^\uFEFF/, "").trim().toLowerCase() }));
+  for await (const row of stream) rows.push(row);
+  const since = process.env.TOCK_OPT_IN_SINCE || new Date(Date.now() - 7 * DAY).toISOString();
+  const contacts = candidates(rows, { since });
+  console.log(`Parsed ${rows.length} opt-in rows; ${contacts.length} unique eligible emails.`);
+  const totals = await processSubscribers(contacts, { client, listId, dryRun: process.argv.includes("--dry-run") });
+  console.log(JSON.stringify(totals));
+  if (totals.failed) process.exitCode = 1;
+}
+
+if (require.main === module) main().catch(() => {
+  console.error("Mailchimp sync failed; no success reported.");
+  process.exitCode = 1;
+});
+module.exports = { candidates, processSubscribers };

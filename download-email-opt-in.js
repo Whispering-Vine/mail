@@ -134,7 +134,7 @@ class TockClient {
 
     const body = Buffer.from(await response.arrayBuffer());
     if (!response.ok) {
-      throw new Error(`Tock login failed (${response.status}): ${body.toString("utf8")}`);
+      throw new Error(`Tock login failed (${response.status})`);
     }
 
     const match = body.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
@@ -170,7 +170,7 @@ class TockClient {
     });
     const tokenBody = Buffer.from(await tokenResponse.arrayBuffer());
     if (!tokenResponse.ok) {
-      throw new Error(`Tock email opt-in export token failed (${tokenResponse.status}): ${tokenBody.toString("utf8")}`);
+      throw new Error(`Tock email opt-in export token failed (${tokenResponse.status})`);
     }
 
     const match = tokenBody.toString("utf8").match(/eyJ[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+/);
@@ -191,7 +191,7 @@ class TockClient {
     );
     const csv = await csvResponse.text();
     if (!csvResponse.ok) {
-      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status}): ${csv.slice(0, 500)}`);
+      throw new Error(`Tock email opt-in CSV download failed (${csvResponse.status})`);
     }
     return csv;
   }
@@ -200,7 +200,11 @@ class TockClient {
 async function main() {
   const outputPath = path.resolve(__dirname, arg("--csv-file", "email-opt-in.csv"));
   const csv = await new TockClient().fetchEmailOptInCsv();
-  fs.writeFileSync(outputPath, csv);
+  const header = csv.split(/\r?\n/, 1)[0].replace(/^\uFEFF/, "").replace(/"/g, "").split(",").map((value) => value.trim().toLowerCase());
+  if (!header.includes("email") || !header.some((value) => ["date_opted_in", "opt_in_date"].includes(value))) {
+    throw new Error("Tock opt-in export missing expected consent columns.");
+  }
+  fs.writeFileSync(outputPath, csv, { mode: 0o600 });
   const rowCount = Math.max(0, csv.trim().split(/\r?\n/).length - 1);
   console.log(`Saved ${rowCount} email opt-ins to ${outputPath}`);
 }
