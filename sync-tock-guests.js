@@ -1,5 +1,6 @@
 // sync-tock-guests.js
 const fs = require("fs");
+const { missingGuests, readGuestKeys } = require("./guest-matching");
 const path = require("path");
 
 const DEFAULT_BASE_URL = "https://dashboard.exploretock.com/api";
@@ -318,7 +319,6 @@ async function main() {
     throw new Error("Tock guest export is empty or missing the expected contact columns.");
   }
   const guests = deduplicateGuests(rows);
-  const supabaseGuests = guests.map((guest) => pickColumns(guest, columns));
 
   console.log(`Fetched ${guests.length} unique guests from Tock.`);
 
@@ -328,8 +328,8 @@ async function main() {
     console.log(`Saved guest CSV to ${output}`);
   }
 
-  if (flag("--dry-run")) {
-    console.log(`Dry run: ${guests.length} eligible guest records; no write.`);
+  if (flag("--dry-run") && (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY)) {
+    console.log(`Dry run: ${guests.length} source rows after exact deduplication. Directory comparison unavailable.`);
     return;
   }
 
@@ -349,7 +349,13 @@ async function main() {
   });
 
   // Existing guest records may contain staff edits or app-provided customer data.
-  // Insert missing exact contact pairs, without replacing existing records.
+  // Never recreate a blank-phone guest after staff has consolidated that address.
+  const existing = await readGuestKeys(supabase, table);
+  const supabaseGuests = missingGuests(guests, existing).map(guest => pickColumns(guest, columns));
+  if (flag("--dry-run")) {
+    console.log(`Dry run: ${supabaseGuests.length} missing guests. No write.`);
+    return;
+  }
   let inserted = 0;
   for (let i = 0; i < supabaseGuests.length; i += 250) {
     const { data, error } = await supabase.from(table).upsert(supabaseGuests.slice(i, i + 250), {
@@ -359,10 +365,11 @@ async function main() {
     if (error) throw new Error(`Guest import failed (Supabase ${error.code || "unknown"}) at batch ${Math.floor(i / 250) + 1}`);
     inserted += data.length;
   }
-  console.log(`Inserted ${inserted} missing guest records into Supabase; ${guests.length - inserted} existing exact contact pairs preserved.`);
+  console.log(`Inserted ${inserted} missing guest records into Supabase; ${guests.length - inserted} existing or redundant records skipped.`);
 }
 
-main().catch((error) => {
+module.exports = { parseCsv, normalizeGuestRow, deduplicateGuests };
+if (require.main === module) main().catch((error) => {
   console.error(error.message || error);
   process.exit(1);
 });
