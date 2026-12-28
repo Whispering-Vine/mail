@@ -135,4 +135,4 @@ Captured CSV columns:
 first_name,last_name,email,zip_code,tags,inclusion_reason,opt_in_date
 ```
 
-The workflow now uses `npm run download:email-opt-in` to write `email-opt-in.csv`, then runs `upload-email-to-mailchimp.js`. No Playwright/Chromium step is needed for this path.
+The workflow now uses `npm run download:email-opt-in` to write `email-opt-in.csv`, then runs `upload-email-to-vine.js`. The importer accepts either `opt_in_date` or `date_opted_in` and rejects duplicate date columns. No Playwright/Chromium step is needed for this path.

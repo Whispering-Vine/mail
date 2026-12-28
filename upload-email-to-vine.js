@@ -58,11 +58,10 @@ async function readMarketingExport(file) {
   const parser = csv({
     strict: true,
     maxRowBytes: 1024 * 1024,
-    mapHeaders: ({ header }) =>
-      header
-        .replace(/^\uFEFF/, "")
-        .trim()
-        .toLowerCase(),
+    mapHeaders: ({ header }) => {
+      const key = header.replace(/^\uFEFF/, "").trim().toLowerCase();
+      return key === "opt_in_date" ? "date_opted_in" : key;
+    },
   });
   parser.on("headers", (headers) => {
     validHeaders =

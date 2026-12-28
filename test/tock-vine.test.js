@@ -48,6 +48,27 @@ test("only dated marketing receipts qualify, retaining the latest and no guest m
   assert.throws(() => optIns(entries, { now, since: "bad" }));
 });
 
+test("both Tock export headers produce the same receipt and duplicate date columns fail", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tock-headers-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, "marketing.csv");
+  for (const field of ["date_opted_in", "opt_in_date", " OPT_IN_DATE "]) {
+    fs.writeFileSync(file,
+      `first_name,last_name,email,zip_code,tags,inclusion_reason,${field}\r\n` +
+      `Vine,,optin@example.invalid,,,OPT_IN_AT_PURCHASE,${row.date_opted_in}\r\n`,
+    );
+    const rows = await readMarketingExport(file);
+    assert.equal(rows[0].date_opted_in, row.date_opted_in);
+    assert.equal(Object.hasOwn(rows[0], "opt_in_date"), false);
+    assert.deepEqual(optIns(rows, { now }), optIns([row], { now }));
+  }
+  fs.writeFileSync(file,
+    "email,opt_in_date,date_opted_in,inclusion_reason\n" +
+    "a@example.invalid,2026-12-23 12:00:00,2026-12-24 12:00:00,OPT_IN_AT_PURCHASE\n",
+  );
+  await assert.rejects(readMarketingExport(file), /Missing marketing export/);
+});
+
 test("rejects guest exports, missing evidence, unknown reasons and invalid dates before an RPC", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tock-fixture-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
