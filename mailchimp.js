@@ -215,7 +215,7 @@ const modalHTML = `
       <span class="mailchimp-close">&times;</span>
       <div class="mailchimp-left-column">
         <h2 style="color: #ffffff; font-family: 'Montserrat', sans-serif;">Access insider-only deals & event updates</h2>
-        <form id="mailchimpForm" action="https://whisperingvinewine.us22.list-manage.com/subscribe/post?u=841ac5f1d95f2aff901de9613&amp;id=bea241e703" method="POST" class="mailchimp-form">
+        <form id="mailchimpForm" action="https://www.whisperingvinewine.com/api/newsletter/signup" method="POST" class="mailchimp-form">
           <input type="hidden" name="u" value="841ac5f1d95f2aff901de9613">
           <input type="hidden" name="id" value="bea241e703">
           <div class="mailchimp-icon">
@@ -299,29 +299,13 @@ form.addEventListener('submit', function(e) {
   const email = (form.querySelector('input[name="MERGE0"], input[name="EMAIL"]')?.value || '').trim();
   if (!email) return;
 
-  const fd = new FormData();
-
-  // Required Mailchimp fields
-  fd.append('u',  '841ac5f1d95f2aff901de9613');
-  fd.append('id', 'bea241e703');
-
-  // Send both keys; endpoint accepts either
-  fd.append('MERGE0', email);
-  fd.append('EMAIL',  email);
-
-  // Force all interest groups (category 256)
-  ['1','2','4','8','16'].forEach(v => fd.append(`group[256][${v}]`, '1'));
-
-  // If you add a honeypot later, include it
-  const hp = form.querySelector('input[name^="b_"]');
-  if (hp) fd.append(hp.name, hp.value || '');
-
-  fetch('https://whisperingvinewine.us22.list-manage.com/subscribe/post', {
+  fetch(form.action, {
     method: 'POST',
-    mode: 'no-cors',
-    body: fd
+    credentials: 'omit',
+    body: new URLSearchParams({ email, source: 'popup-modal' })
   })
-  .then(() => {
+  .then(response => {
+    if (!response.ok) throw new Error('Newsletter signup failed');
     form.style.display = 'none';
     message.style.display = 'block';
 

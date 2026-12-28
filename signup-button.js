@@ -108,7 +108,7 @@
     // HTML template for the newsletter signup form
     var template = `
         <div class="wv-newsletter-container">
-            <form id="wv-newsletter-form" action="https://whisperingvinewine.us22.list-manage.com/subscribe/post?u=841ac5f1d95f2aff901de9613&amp;id=bea241e703" method="POST" class="wv-newsletter-form">
+            <form id="wv-newsletter-form" action="https://www.whisperingvinewine.com/api/newsletter/signup" method="POST" class="wv-newsletter-form">
                 <input type="hidden" name="id" value="bea241e703">
                 <input type="hidden" name="u" value="841ac5f1d95f2aff901de9613">
                 <div class="wv-newsletter-icon">
@@ -163,33 +163,15 @@
             form.addEventListener('submit', function(e) {
                 e.preventDefault();
 
-                // Build FormData explicitly so we control exactly what gets sent
-                var fd = new FormData();
-
-                // Mailchimp required fields
-                var u  = form.querySelector('input[name="u"]').value;
-                var id = form.querySelector('input[name="id"]').value;
                 var email = (form.querySelector('input[name="MERGE0"]')?.value || '').trim();
-
-                fd.append('u', u);
-                fd.append('id', id);
-
-                // Send both EMAIL and MERGE0 (Mailchimp accepts either)
-                fd.append('MERGE0', email);
-                fd.append('EMAIL',  email);
-
-                // Force all interest groups (category 256)
-                ['1','2','4','8','16'].forEach(function(v){
-                    fd.append('group[256][' + v + ']', '1');
-                });
-
-                // Post directly to list-manage (opaque response due to no-cors is expected)
-                fetch('https://whisperingvinewine.us22.list-manage.com/subscribe/post', {
+                if (!email) return;
+                fetch(form.action, {
                     method: 'POST',
-                    body: fd,
-                    mode: 'no-cors'
+                    credentials: 'omit',
+                    body: new URLSearchParams({ email: email, source: 'menu-overlay-newsletter' })
                 })
-                .then(function() {
+                .then(function(response) {
+                    if (!response.ok) throw new Error('Newsletter signup failed');
                     form.style.display = 'none';
                     message.classList.add('show');
                     setCookie("mailchimp_subscribed", "true", 365);
