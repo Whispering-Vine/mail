@@ -13,7 +13,7 @@ on:
         description: Preview records without writing
         required: false
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -26,6 +26,8 @@ jobs:
   daily-run:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      DRY_RUN: ${{ github.event_name == 'schedule' && 'false' || github.event.inputs.dry_run }}
 
     steps:
       - name: Checkout repository
@@ -55,23 +57,24 @@ jobs:
       - name: Sync Tock guests to Supabase
         run: |
           args=()
-          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          case "$DRY_RUN" in
+            true) args+=(--dry-run) ;;
+            false) ;;
+            *) exit 1 ;;
+          esac
           npm run sync:tock-guests -- --input-csv guest-directory.csv "${args[@]}"
         env:
-          DRY_RUN: ${{ inputs.dry_run }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
 
-      - name: Upload Tock email opt-ins to Mailchimp
+      - name: Record new Tock marketing receipts in Vine
         run: |
-          args=()
-          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
-          node upload-email-to-mailchimp.js "${args[@]}"
+          case "$DRY_RUN" in
+            true) node upload-email-to-vine.js --dry-run ;;
+            false) node upload-email-to-vine.js --apply ;;
+            *) exit 1 ;;
+          esac
         env:
-          DRY_RUN: ${{ inputs.dry_run }}
           TOCK_OPT_IN_SINCE: ${{ inputs.opt_in_since }}
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          MAILCHIMP_API_KEY: ${{ secrets.MAILCHIMP_API_KEY }}
-          MAILCHIMP_SERVER_PREFIX: ${{ secrets.MAILCHIMP_SERVER_PREFIX }}
-          MAILCHIMP_LIST_ID: ${{ secrets.MAILCHIMP_LIST_ID }}
