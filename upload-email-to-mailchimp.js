@@ -72,6 +72,52 @@ async function processSubscribers(contacts, { client, listId, dryRun = false }) 
   return totals;
 }
 
+// Keep the complete consent lookup separate from Mailchimp writes. PostgREST
+// may cap returned rows even when a larger range is requested.
+async function getSuppressedContacts(db, contacts) {
+  const suppressed = new Set();
+  const pageSize = 100;
+  for (let i = 0; i < contacts.length; i += 50) {
+    const emails = contacts.slice(i, i + 50).map(x => x.email);
+    const allowed = new Set(emails);
+    const latest = new Map();
+    const seen = new Set();
+    let expectedCount;
+    let offset = 0;
+    do {
+      const { data, error, count } = await db.from("newsletter_consent")
+        .select("id,email,status,recorded_at", { count: "exact" })
+        .in("email", emails).order("id", { ascending: true })
+        .range(offset, offset + pageSize - 1);
+      if (error || !Array.isArray(data) || !Number.isSafeInteger(count) || count < 0 ||
+          (expectedCount !== undefined && count !== expectedCount) ||
+          offset + data.length > count || data.length > pageSize ||
+          (data.length === 0 && offset < count)) {
+        throw Error("Could not verify complete local consent history.");
+      }
+      expectedCount = count;
+      for (const row of data) {
+        const key = typeof row.email === "string" ? row.email.trim().toLowerCase() : "";
+        const date = Date.parse(row.recorded_at);
+        if (row.id == null || seen.has(row.id) || !allowed.has(key) ||
+            !Number.isFinite(date) || typeof row.status !== "string") {
+          throw Error("Could not verify complete local consent history.");
+        }
+        seen.add(row.id);
+        const prior = latest.get(key);
+        // A simultaneous withdrawal must win over subscription.
+        if (!prior || date > prior.date || (date === prior.date && row.status !== "subscribed")) {
+          latest.set(key, { date, status: row.status });
+        }
+      }
+      offset += data.length;
+    } while (offset < expectedCount);
+    if (seen.size !== expectedCount) throw Error("Could not verify complete local consent history.");
+    for (const [email, decision] of latest) if (decision.status !== "subscribed") suppressed.add(email);
+  }
+  return suppressed;
+}
+
 async function main() {
   const client = require("@mailchimp/mailchimp_marketing");
   const { MAILCHIMP_API_KEY: apiKey, MAILCHIMP_SERVER_PREFIX: server, MAILCHIMP_LIST_ID: listId } = process.env;
@@ -88,18 +134,7 @@ async function main() {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_SERVICE_KEY) throw Error("Consent database configuration is missing.");
   const { createClient } = require("@supabase/supabase-js");
   const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_KEY, { auth: { persistSession: false } });
-  const suppressed = new Set();
-  for (let i=0;i<contacts.length;i+=50) {
-    const { data, error } = await db.from("newsletter_consent").select("email,status,recorded_at")
-      .in("email", contacts.slice(i,i+50).map(x=>x.email)).order("recorded_at", { ascending:false });
-    if (error) throw Error("Could not verify local consent history.");
-    const latest = new Map();
-    for (const row of data) {
-      const key = row.email.toLowerCase();
-      if (!latest.has(key)) latest.set(key,row.status);
-    }
-    for (const [email,status] of latest) if (status !== "subscribed") suppressed.add(email);
-  }
+  const suppressed = await getSuppressedContacts(db, contacts);
   const eligible = contacts.filter(x=>!suppressed.has(x.email));
   console.log(`Excluded ${suppressed.size} contacts based on recorded consent.`);
   console.log(`Parsed ${rows.length} opt-in rows; ${contacts.length} unique eligible emails.`);
@@ -112,4 +147,4 @@ if (require.main === module) main().catch(() => {
   console.error("Mailchimp sync failed; no success reported.");
   process.exitCode = 1;
 });
-module.exports = { candidates, processSubscribers };
+module.exports = { candidates, processSubscribers, getSuppressedContacts };
